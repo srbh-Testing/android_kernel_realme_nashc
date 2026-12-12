@@ -7643,6 +7643,17 @@ cpu_cgroup_css_alloc(struct cgroup_subsys_state *parent_css)
 }
 
 /* Expose task group only after completing cgroup initialization */
+#if defined(CONFIG_UCLAMP_TASK_GROUP) && !defined(CONFIG_SCHED_TUNE)
+/*
+ * Single source of truth for the Android "background" cgroup's UCLAMP_MAX
+ * cap. uclamp_background_cap_pct(), cpu_cgroup_css_online() and
+ * cpu_uclamp_write() all derive from this one constant so the default,
+ * the write-time clamp and the reported percentage can never drift apart.
+ */
+#define UCLAMP_BACKGROUND_CAP_PCT	30u
+static unsigned int uclamp_background_cap_pct(void);
+#endif
+
 static int cpu_cgroup_css_online(struct cgroup_subsys_state *css)
 {
 	struct task_group *tg = css_tg(css);
@@ -7652,6 +7663,25 @@ static int cpu_cgroup_css_online(struct cgroup_subsys_state *css)
 		sched_online_group(tg, parent);
 
 #if defined(CONFIG_UCLAMP_TASK_GROUP) && !defined(CONFIG_SCHED_TUNE)
+	/*
+	 * Default the Android "background" group to a 30.00% UCLAMP_MAX when
+	 * it is created, so the cap holds even if the ROM never writes it.
+	 * (cpu_uclamp_write() still clamps later writes to 30.00%.)
+	 */
+	if (parent && css->cgroup) {
+		char cgroup_name_buf[64];
+
+		cgroup_name(css->cgroup, cgroup_name_buf,
+			    sizeof(cgroup_name_buf));
+
+		if (!strcmp(cgroup_name_buf, "background")) {
+			uclamp_se_set(&tg->uclamp_req[UCLAMP_MAX],
+				      scale_from_percent(UCLAMP_BACKGROUND_CAP_PCT),
+				      false);
+			tg->uclamp_pct[UCLAMP_MAX] = uclamp_background_cap_pct();
+		}
+	}
+
 	/* Propagate the effective uclamp value for the new group */
 	mutex_lock(&uclamp_mutex);
 	rcu_read_lock();
@@ -7830,6 +7860,14 @@ capacity_from_percent(char *buf)
 	return req;
 }
 
+#if defined(CONFIG_UCLAMP_TASK_GROUP) && !defined(CONFIG_SCHED_TUNE)
+/* Defined here: UCLAMP_PERCENT_SCALE is only visible from this point. */
+static unsigned int uclamp_background_cap_pct(void)
+{
+	return UCLAMP_BACKGROUND_CAP_PCT * UCLAMP_PERCENT_SCALE / 100;
+}
+#endif
+
 static ssize_t cpu_uclamp_write(struct kernfs_open_file *of, char *buf,
 				size_t nbytes, loff_t off,
 				enum uclamp_id clamp_id)
@@ -7847,6 +7885,39 @@ static ssize_t cpu_uclamp_write(struct kernfs_open_file *of, char *buf,
 	rcu_read_lock();
 
 	tg = css_tg(of_css(of));
+
+	/*
+	 * Cap UCLAMP_MIN written in the 35-50% range to 35% for any cgroup
+	 * (HAL touch boost writes ~45%). Launch boost (100%) is unchanged.
+	 */
+	if (clamp_id == UCLAMP_MIN) {
+		if (req.percent > (25 * UCLAMP_PERCENT_SCALE / 100) &&
+		    req.percent <= (50 * UCLAMP_PERCENT_SCALE / 100)) {
+			req.percent = 25 * UCLAMP_PERCENT_SCALE / 100;
+			req.util = scale_from_percent(25);
+		} else if (req.percent > (60 * UCLAMP_PERCENT_SCALE / 100)) {
+			req.percent = 60 * UCLAMP_PERCENT_SCALE / 100;
+			req.util = scale_from_percent(60);
+		}
+	}
+
+	/*
+	 * Limit only the Android "background" cgroup's UCLAMP_MAX
+	 * to 30.00%. Other cgroups and UCLAMP_MIN are unchanged.
+	 */
+	if (clamp_id == UCLAMP_MAX && tg->css.cgroup) {
+		char cgroup_name_buf[64];
+
+		cgroup_name(tg->css.cgroup, cgroup_name_buf,
+			    sizeof(cgroup_name_buf));
+
+		if (!strcmp(cgroup_name_buf, "background") &&
+		    req.percent > (UCLAMP_BACKGROUND_CAP_PCT * UCLAMP_PERCENT_SCALE / 100)) {
+			req.percent = UCLAMP_BACKGROUND_CAP_PCT * UCLAMP_PERCENT_SCALE / 100;
+			req.util = scale_from_percent(UCLAMP_BACKGROUND_CAP_PCT);
+		}
+	}
+
 	if (tg->uclamp_req[clamp_id].value != req.util)
 		uclamp_se_set(&tg->uclamp_req[clamp_id], req.util, false);
 
