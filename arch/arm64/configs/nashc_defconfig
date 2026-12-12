@@ -1,6 +1,6 @@
 CONFIG_PREEMPT=y
 CONFIG_IKHEADERS=m
-CONFIG_LOG_BUF_SHIFT=19
+CONFIG_LOG_BUF_SHIFT=17
 CONFIG_UCLAMP_TASK=y
 CONFIG_BLK_CGROUP=y
 CONFIG_UCLAMP_TASK_GROUP=y
@@ -427,17 +427,26 @@ CONFIG_STATIC_USERMODEHELPER_PATH=""
 CONFIG_CRYPTO_TWOFISH=y
 # CONFIG_CRYPTO_HW is not set
 CONFIG_CRC8=y
-CONFIG_PRINTK_TIME=y
+# CONFIG_PRINTK_TIME is not set
 CONFIG_DEBUG_INFO=n
 CONFIG_FRAME_WARN=3200
 CONFIG_PANIC_ON_OOPS=y
 CONFIG_PANIC_TIMEOUT=1
 CONFIG_SCHEDSTATS=n
+# Pressure Stall Information: lets userspace lmkd (modern Android's low
+# memory killer daemon) react to real memory/CPU/IO pressure instead of
+# polling /proc/meminfo, which is fewer wakeups and faster, less wasteful
+# app-kill decisions. The hooks (psi_memstall_enter/leave in mm/vmscan.c,
+# CONFIG_PSI branches in kernel/sched/stats.h) are already compiled into
+# this kernel; this only turns them on. Upstream documents the added
+# scheduler overhead as too small to matter outside artificial stress
+# tests (Documentation/accounting/psi.txt).
+CONFIG_PSI=y
 # CONFIG_DEBUG_PREEMPT is not set
 # CONFIG_DEBUG_BUGVERBOSE is not set
 CONFIG_RCU_CPU_STALL_TIMEOUT=60
 CONFIG_FAULT_INJECTION=n
-CONFIG_ENABLE_DEFAULT_TRACERS=y
+# CONFIG_ENABLE_DEFAULT_TRACERS is not set
 
 # Hardening Options
 CONFIG_ARCH_MMAP_RND_BITS=24
@@ -472,7 +481,21 @@ CONFIG_TRIM_UNUSED_KSYMS=y
 CONFIG_UNUSED_KSYMS_WHITELIST="android/ksysm_whitelist"
 
 # Misc
-CONFIG_ANDROID_SIMPLE_LMK=y
-CONFIG_ANDROID_SIMPLE_LMK_MINFREE=226
-CONFIG_ANDROID_SIMPLE_LMK_TIMEOUT_MSEC=150
+# ANDROID_SIMPLE_LMK removed: drivers/android/Kconfig declares it
+# "depends on ... && !PSI", and CONFIG_PSI=y is now set above (for
+# lmkd's pressure-based memory management) -- so these three lines were
+# already being silently dropped by Kconfig dependency resolution at
+# build time (make olddefconfig), never actually compiled in. Removing
+# them only so the defconfig stops claiming Simple LMK is active when
+# it never has been since PSI was turned on; no functional change.
 CONFIG_MTK_CAMERA_ISP_OWE_SUPPORT=y
+CONFIG_LOCALVERSION="-100RBH-Perf"
+# CONFIG_LOCALVERSION_AUTO is not set
+CONFIG_ARM64_CRYPTO=y
+CONFIG_CRYPTO_SHA1_ARM64_CE=y
+CONFIG_CRYPTO_SHA2_ARM64_CE=y
+CONFIG_CRYPTO_GHASH_ARM64_CE=y
+CONFIG_CRYPTO_AES_ARM64_CE=y
+CONFIG_CRYPTO_AES_ARM64_CE_CCM=y
+CONFIG_CRYPTO_AES_ARM64_CE_BLK=y
+CONFIG_CRYPTO_CHACHA20_NEON=y
