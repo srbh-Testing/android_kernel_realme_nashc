@@ -3811,6 +3811,16 @@ static int eem_probe(struct platform_device *pdev)
 		eem_dconfig_set_det(det, node);
 #endif
 
+	/* Mild UV: -31.25mV (-5) L/CCI, -25mV (-4) Big, -12.5mV (-2) GPU */
+	for_each_det(det) {
+		if (det->ctrl_id == EEM_CTRL_L ||
+		    det->ctrl_id == EEM_CTRL_CCI)
+			det->volt_offset = -5;
+		else if (det->ctrl_id == EEM_CTRL_B)
+			det->volt_offset = -4;
+		else if (det->ctrl_id == EEM_CTRL_GPU)
+			det->volt_offset = -2;
+	}
 
 	eem_init01();
 
