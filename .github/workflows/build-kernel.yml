@@ -49,6 +49,8 @@ jobs:
           make -j"$(nproc)" \
             O=out \
             ARCH=arm64 \
+            KBUILD_BUILD_USER=build-user \
+            KBUILD_BUILD_HOST=build-host \
             LLVM=1 \
             LLVM_IAS=1 \
             CROSS_COMPILE=aarch64-linux-gnu- \
