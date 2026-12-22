@@ -1228,6 +1228,11 @@ int sysctl_sched_uclamp_handler(struct ctl_table *table, int write,
 	if (!write)
 		goto done;
 
+	/* Cap global uclamp_min ceiling at 64 (vendor init writes 128). */
+	if (table->data == &sysctl_sched_uclamp_util_min &&
+	    sysctl_sched_uclamp_util_min > 64)
+		sysctl_sched_uclamp_util_min = 64;
+
 	if (sysctl_sched_uclamp_util_min > sysctl_sched_uclamp_util_max ||
 	    sysctl_sched_uclamp_util_max > SCHED_CAPACITY_SCALE	||
 	    sysctl_sched_uclamp_util_min_rt_default > SCHED_CAPACITY_SCALE) {
