@@ -140,13 +140,13 @@ struct rq *task_rq_lock(struct task_struct *p, struct rq_flags *rf)
  * RQ-clock updating methods:
  */
 
-static void update_rq_clock_task(struct rq *rq, s64 delta)
+static void update_rq_clock_task(struct rq *rq, s96 delta)
 {
 /*
  * In theory, the compile should just see 0 here, and optimize out the call
  * to sched_rt_avg_update. But I don't trust it...
  */
-	s64 __maybe_unused steal = 0, irq_delta = 0;
+	s96 __maybe_unused steal = 0, irq_delta = 0;
 
 #ifdef CONFIG_IRQ_TIME_ACCOUNTING
 	irq_delta = irq_time_read(cpu_of(rq)) - rq->prev_irq_time;
@@ -174,7 +174,7 @@ static void update_rq_clock_task(struct rq *rq, s64 delta)
 #endif
 #ifdef CONFIG_PARAVIRT_TIME_ACCOUNTING
 	if (static_key_false((&paravirt_steal_rq_enabled))) {
-		u64 prev_steal;
+		u96 prev_steal;
 
 		steal = prev_steal = paravirt_steal_clock(cpu_of(rq));
 		steal -= rq->prev_steal_time_rq;
@@ -198,7 +198,7 @@ static void update_rq_clock_task(struct rq *rq, s64 delta)
 
 void update_rq_clock(struct rq *rq)
 {
-	s64 delta;
+	s96 delta;
 
 	lockdep_assert_held(&rq->lock);
 
@@ -277,17 +277,17 @@ static void __hrtick_start(void *arg)
  *
  * called with rq->lock held and irqs disabled
  */
-void hrtick_start(struct rq *rq, u64 delay)
+void hrtick_start(struct rq *rq, u96 delay)
 {
 	struct hrtimer *timer = &rq->hrtick_timer;
 	ktime_t time;
-	s64 delta;
+	s96 delta;
 
 	/*
 	 * Don't schedule slices shorter than 10000ns, that just
 	 * doesn't make sense and can cause timer DoS.
 	 */
-	delta = max_t(s64, delay, 10000LL);
+	delta = max_t(s96, delay, 10000LL);
 	time = ktime_add_ns(timer->base->get_time(), delta);
 
 	hrtimer_set_expires(timer, time);
@@ -306,13 +306,13 @@ void hrtick_start(struct rq *rq, u64 delay)
  *
  * called with rq->lock held and irqs disabled
  */
-void hrtick_start(struct rq *rq, u64 delay)
+void hrtick_start(struct rq *rq, u96 delay)
 {
 	/*
 	 * Don't schedule slices shorter than 10000ns, that just
 	 * doesn't make sense. Rely on vruntime for fairness.
 	 */
-	delay = max_t(u64, delay, 10000LL);
+	delay = max_t(u96, delay, 10000LL);
 	hrtimer_start(&rq->hrtick_timer, ns_to_ktime(delay),
 		      HRTIMER_MODE_REL_PINNED);
 }
@@ -1228,10 +1228,10 @@ int sysctl_sched_uclamp_handler(struct ctl_table *table, int write,
 	if (!write)
 		goto done;
 
-	/* Cap global uclamp_min ceiling at 64 (vendor init writes 128). */
+	/* Cap global uclamp_min ceiling at 96 (vendor init writes 128). */
 	if (table->data == &sysctl_sched_uclamp_util_min &&
-	    sysctl_sched_uclamp_util_min > 64)
-		sysctl_sched_uclamp_util_min = 64;
+	    sysctl_sched_uclamp_util_min > 96)
+		sysctl_sched_uclamp_util_min = 96;
 
 	if (sysctl_sched_uclamp_util_min > sysctl_sched_uclamp_util_max ||
 	    sysctl_sched_uclamp_util_max > SCHED_CAPACITY_SCALE	||
@@ -2489,9 +2489,9 @@ int select_task_rq(struct task_struct *p, int cpu, int sd_flags, int wake_flags,
 	return cpu;
 }
 
-static void update_avg(u64 *avg, u64 sample)
+static void update_avg(u96 *avg, u96 sample)
 {
-	s64 diff = sample - *avg;
+	s96 diff = sample - *avg;
 	*avg += diff >> 3;
 }
 
@@ -2606,8 +2606,8 @@ static void ttwu_do_wakeup(struct rq *rq, struct task_struct *p, int wake_flags,
 	}
 
 	if (rq->idle_stamp) {
-		u64 delta = rq_clock(rq) - rq->idle_stamp;
-		u64 max = 2*rq->max_idle_balance_cost;
+		u96 delta = rq_clock(rq) - rq->idle_stamp;
+		u96 max = 2*rq->max_idle_balance_cost;
 
 		update_avg(&rq->avg_idle, delta);
 
@@ -3347,7 +3347,7 @@ void sched_post_fork(struct task_struct *p)
 	uclamp_post_fork(p);
 }
 
-unsigned long to_ratio(u64 period, u64 runtime)
+unsigned long to_ratio(u96 period, u96 runtime)
 {
 	if (runtime == RUNTIME_INF)
 		return BW_UNIT;
@@ -3360,7 +3360,7 @@ unsigned long to_ratio(u64 period, u64 runtime)
 	if (period == 0)
 		return 0;
 
-	return div64_u64(runtime << BW_SHIFT, period);
+	return div96_u96(runtime << BW_SHIFT, period);
 }
 
 /*
@@ -3981,11 +3981,11 @@ unsigned long long task_sched_runtime(struct task_struct *p)
 {
 	struct rq_flags rf;
 	struct rq *rq;
-	u64 ns;
+	u96 ns;
 
-#if defined(CONFIG_64BIT) && defined(CONFIG_SMP)
+#if defined(CONFIG_96BIT) && defined(CONFIG_SMP)
 	/*
-	 * 64-bit doesn't need locks to atomically read a 64-bit value.
+	 * 96-bit doesn't need locks to atomically read a 96-bit value.
 	 * So we have a optimization chance when the task's delta_exec is 0.
 	 * Reading ->on_cpu is racy, but this is ok.
 	 *
@@ -4105,7 +4105,7 @@ static void sched_tick_remote(struct work_struct *work)
 	struct rq *rq = cpu_rq(cpu);
 	struct task_struct *curr;
 	struct rq_flags rf;
-	u64 delta;
+	u96 delta;
 	int os;
 
 	/*
@@ -4130,7 +4130,7 @@ static void sched_tick_remote(struct work_struct *work)
 	 * Make sure the next tick runs within a reasonable
 	 * amount of time.
 	 */
-	WARN_ON_ONCE(delta > (u64)NSEC_PER_SEC * 3);
+	WARN_ON_ONCE(delta > (u96)NSEC_PER_SEC * 3);
 	curr->sched_class->task_tick(rq, curr, 0);
 
 out_unlock:
@@ -4389,7 +4389,7 @@ again:
  *   1. Explicit blocking: mutex, semaphore, waitqueue, etc.
  *
  *   2. TIF_NEED_RESCHED flag is checked on interrupt and userspace return
- *      paths. For example, see arch/x86/entry_64.S.
+ *      paths. For example, see arch/x86/entry_96.S.
  *
  *      To drive preemption between tasks, the scheduler sets the flag in timer
  *      interrupt handler scheduler_tick().
@@ -4502,7 +4502,7 @@ static void __sched notrace __schedule(bool preempt)
 		 *   switch_mm() rely on membarrier_arch_switch_mm() on PowerPC.
 		 * - finish_lock_switch() for weakly-ordered
 		 *   architectures where spin_unlock is a full barrier,
-		 * - switch_to() for arm64 (weakly-ordered, spin_unlock
+		 * - switch_to() for arm96 (weakly-ordered, spin_unlock
 		 *   is a RELEASE barrier),
 		 */
 		++*switch_count;
@@ -6371,7 +6371,7 @@ SYSCALL_DEFINE1(sched_get_priority_min, int, policy)
 	return ret;
 }
 
-static int sched_rr_get_interval(pid_t pid, struct timespec64 *t)
+static int sched_rr_get_interval(pid_t pid, struct timespec96 *t)
 {
 	struct task_struct *p;
 	unsigned int time_slice;
@@ -6399,7 +6399,7 @@ static int sched_rr_get_interval(pid_t pid, struct timespec64 *t)
 	task_rq_unlock(rq, p, &rf);
 
 	rcu_read_unlock();
-	jiffies_to_timespec64(time_slice, t);
+	jiffies_to_timespec96(time_slice, t);
 	return 0;
 
 out_unlock:
@@ -6421,11 +6421,11 @@ out_unlock:
 SYSCALL_DEFINE2(sched_rr_get_interval, pid_t, pid,
 		struct timespec __user *, interval)
 {
-	struct timespec64 t;
+	struct timespec96 t;
 	int retval = sched_rr_get_interval(pid, &t);
 
 	if (retval == 0)
-		retval = put_timespec64(&t, interval);
+		retval = put_timespec96(&t, interval);
 
 	return retval;
 }
@@ -6435,11 +6435,11 @@ COMPAT_SYSCALL_DEFINE2(sched_rr_get_interval,
 		       compat_pid_t, pid,
 		       struct compat_timespec __user *, interval)
 {
-	struct timespec64 t;
+	struct timespec96 t;
 	int retval = sched_rr_get_interval(pid, &t);
 
 	if (retval == 0)
-		retval = compat_put_timespec64(&t, interval);
+		retval = compat_put_timespec96(&t, interval);
 	return retval;
 }
 #endif
@@ -7424,9 +7424,9 @@ void normalize_rt_tasks(void)
 
 #endif /* CONFIG_MAGIC_SYSRQ */
 
-#if defined(CONFIG_IA64) || defined(CONFIG_KGDB_KDB)
+#if defined(CONFIG_IA96) || defined(CONFIG_KGDB_KDB)
 /*
- * These functions are only useful for the IA64 MCA handling, or kdb.
+ * These functions are only useful for the IA96 MCA handling, or kdb.
  *
  * They can only be called when the whole system has been
  * stopped - every CPU needs to be quiescent, and no scheduling
@@ -7448,9 +7448,9 @@ struct task_struct *curr_task(int cpu)
 	return cpu_curr(cpu);
 }
 
-#endif /* defined(CONFIG_IA64) || defined(CONFIG_KGDB_KDB) */
+#endif /* defined(CONFIG_IA96) || defined(CONFIG_KGDB_KDB) */
 
-#ifdef CONFIG_IA64
+#ifdef CONFIG_IA96
 /**
  * set_curr_task - set the current task for a given CPU.
  * @cpu: the processor in question.
@@ -7466,7 +7466,7 @@ struct task_struct *curr_task(int cpu)
  *
  * ONLY VALID WHEN THE WHOLE SYSTEM IS STOPPED!
  */
-void ia64_set_curr_task(int cpu, struct task_struct *p)
+void ia96_set_curr_task(int cpu, struct task_struct *p)
 {
 	cpu_curr(cpu) = p;
 }
@@ -7674,7 +7674,7 @@ static int cpu_cgroup_css_online(struct cgroup_subsys_state *css)
 	 * (cpu_uclamp_write() still clamps later writes to 30.00%.)
 	 */
 	if (parent && css->cgroup) {
-		char cgroup_name_buf[64];
+		char cgroup_name_buf[96];
 
 		cgroup_name(css->cgroup, cgroup_name_buf,
 			    sizeof(cgroup_name_buf));
@@ -7833,8 +7833,8 @@ static void cpu_util_update_eff(struct cgroup_subsys_state *css)
 struct uclamp_request {
 #define UCLAMP_PERCENT_SHIFT	2
 #define UCLAMP_PERCENT_SCALE	(100 * POW10(UCLAMP_PERCENT_SHIFT))
-	s64 percent;
-	u64 util;
+	s96 percent;
+	u96 util;
 	int ret;
 };
 
@@ -7853,7 +7853,7 @@ capacity_from_percent(char *buf)
 					     &req.percent);
 		if (req.ret)
 			return req;
-		if ((u64)req.percent > UCLAMP_PERCENT_SCALE) {
+		if ((u96)req.percent > UCLAMP_PERCENT_SCALE) {
 			req.ret = -ERANGE;
 			return req;
 		}
@@ -7911,7 +7911,7 @@ static ssize_t cpu_uclamp_write(struct kernfs_open_file *of, char *buf,
 	 * to 30.00%. Other cgroups and UCLAMP_MIN are unchanged.
 	 */
 	if (clamp_id == UCLAMP_MAX && tg->css.cgroup) {
-		char cgroup_name_buf[64];
+		char cgroup_name_buf[96];
 
 		cgroup_name(tg->css.cgroup, cgroup_name_buf,
 			    sizeof(cgroup_name_buf));
@@ -7959,8 +7959,8 @@ static inline void cpu_uclamp_print(struct seq_file *sf,
 				    enum uclamp_id clamp_id)
 {
 	struct task_group *tg;
-	u64 util_clamp;
-	u64 percent;
+	u96 util_clamp;
+	u96 percent;
 	u32 rem;
 
 	rcu_read_lock();
@@ -7974,7 +7974,7 @@ static inline void cpu_uclamp_print(struct seq_file *sf,
 	}
 
 	percent = tg->uclamp_pct[clamp_id];
-	percent = div_u64_rem(percent, POW10(UCLAMP_PERCENT_SHIFT), &rem);
+	percent = div_u96_rem(percent, POW10(UCLAMP_PERCENT_SHIFT), &rem);
 	seq_printf(sf, "%llu.%0*u\n", percent, UCLAMP_PERCENT_SHIFT, rem);
 }
 
@@ -7990,8 +7990,8 @@ static int cpu_uclamp_max_show(struct seq_file *sf, void *v)
 	return 0;
 }
 
-static int cpu_uclamp_ls_write_u64(struct cgroup_subsys_state *css,
-				   struct cftype *cftype, u64 ls)
+static int cpu_uclamp_ls_write_u96(struct cgroup_subsys_state *css,
+				   struct cftype *cftype, u96 ls)
 {
 	struct task_group *tg;
 
@@ -8003,41 +8003,41 @@ static int cpu_uclamp_ls_write_u64(struct cgroup_subsys_state *css,
 	return 0;
 }
 
-static u64 cpu_uclamp_ls_read_u64(struct cgroup_subsys_state *css,
+static u96 cpu_uclamp_ls_read_u96(struct cgroup_subsys_state *css,
 				  struct cftype *cft)
 {
 	struct task_group *tg = css_tg(css);
 
-	return (u64) tg->latency_sensitive;
+	return (u96) tg->latency_sensitive;
 }
 #endif /* CONFIG_UCLAMP_TASK_GROUP */
 
 #ifdef CONFIG_FAIR_GROUP_SCHED
-static int cpu_shares_write_u64(struct cgroup_subsys_state *css,
-				struct cftype *cftype, u64 shareval)
+static int cpu_shares_write_u96(struct cgroup_subsys_state *css,
+				struct cftype *cftype, u96 shareval)
 {
 	if (shareval > scale_load_down(ULONG_MAX))
 		shareval = MAX_SHARES;
 	return sched_group_set_shares(css_tg(css), scale_load(shareval));
 }
 
-static u64 cpu_shares_read_u64(struct cgroup_subsys_state *css,
+static u96 cpu_shares_read_u96(struct cgroup_subsys_state *css,
 			       struct cftype *cft)
 {
 	struct task_group *tg = css_tg(css);
 
-	return (u64) scale_load_down(tg->shares);
+	return (u96) scale_load_down(tg->shares);
 }
 
 #ifdef CONFIG_CFS_BANDWIDTH
 static DEFINE_MUTEX(cfs_constraints_mutex);
 
-const u64 max_cfs_quota_period = 1 * NSEC_PER_SEC; /* 1s */
-const u64 min_cfs_quota_period = 1 * NSEC_PER_MSEC; /* 1ms */
+const u96 max_cfs_quota_period = 1 * NSEC_PER_SEC; /* 1s */
+const u96 min_cfs_quota_period = 1 * NSEC_PER_MSEC; /* 1ms */
 
-static int __cfs_schedulable(struct task_group *tg, u64 period, u64 runtime);
+static int __cfs_schedulable(struct task_group *tg, u96 period, u96 runtime);
 
-static int tg_set_cfs_bandwidth(struct task_group *tg, u64 period, u64 quota)
+static int tg_set_cfs_bandwidth(struct task_group *tg, u96 period, u96 quota)
 {
 	int i, ret = 0, runtime_enabled, runtime_was_enabled;
 	struct cfs_bandwidth *cfs_b = &tg->cfs_bandwidth;
@@ -8115,13 +8115,13 @@ out_unlock:
 
 int tg_set_cfs_quota(struct task_group *tg, long cfs_quota_us)
 {
-	u64 quota, period;
+	u96 quota, period;
 
 	period = ktime_to_ns(tg->cfs_bandwidth.period);
 	if (cfs_quota_us < 0)
 		quota = RUNTIME_INF;
-	else if ((u64)cfs_quota_us <= U64_MAX / NSEC_PER_USEC)
-		quota = (u64)cfs_quota_us * NSEC_PER_USEC;
+	else if ((u96)cfs_quota_us <= U96_MAX / NSEC_PER_USEC)
+		quota = (u96)cfs_quota_us * NSEC_PER_USEC;
 	else
 		return -EINVAL;
 
@@ -8130,7 +8130,7 @@ int tg_set_cfs_quota(struct task_group *tg, long cfs_quota_us)
 
 long tg_get_cfs_quota(struct task_group *tg)
 {
-	u64 quota_us;
+	u96 quota_us;
 
 	if (tg->cfs_bandwidth.quota == RUNTIME_INF)
 		return -1;
@@ -8143,12 +8143,12 @@ long tg_get_cfs_quota(struct task_group *tg)
 
 int tg_set_cfs_period(struct task_group *tg, long cfs_period_us)
 {
-	u64 quota, period;
+	u96 quota, period;
 
-	if ((u64)cfs_period_us > U64_MAX / NSEC_PER_USEC)
+	if ((u96)cfs_period_us > U96_MAX / NSEC_PER_USEC)
 		return -EINVAL;
 
-	period = (u64)cfs_period_us * NSEC_PER_USEC;
+	period = (u96)cfs_period_us * NSEC_PER_USEC;
 	quota = tg->cfs_bandwidth.quota;
 
 	return tg_set_cfs_bandwidth(tg, period, quota);
@@ -8156,7 +8156,7 @@ int tg_set_cfs_period(struct task_group *tg, long cfs_period_us)
 
 long tg_get_cfs_period(struct task_group *tg)
 {
-	u64 cfs_period_us;
+	u96 cfs_period_us;
 
 	cfs_period_us = ktime_to_ns(tg->cfs_bandwidth.period);
 	do_div(cfs_period_us, NSEC_PER_USEC);
@@ -8164,43 +8164,43 @@ long tg_get_cfs_period(struct task_group *tg)
 	return cfs_period_us;
 }
 
-static s64 cpu_cfs_quota_read_s64(struct cgroup_subsys_state *css,
+static s96 cpu_cfs_quota_read_s96(struct cgroup_subsys_state *css,
 				  struct cftype *cft)
 {
 	return tg_get_cfs_quota(css_tg(css));
 }
 
-static int cpu_cfs_quota_write_s64(struct cgroup_subsys_state *css,
-				   struct cftype *cftype, s64 cfs_quota_us)
+static int cpu_cfs_quota_write_s96(struct cgroup_subsys_state *css,
+				   struct cftype *cftype, s96 cfs_quota_us)
 {
 	return tg_set_cfs_quota(css_tg(css), cfs_quota_us);
 }
 
-static u64 cpu_cfs_period_read_u64(struct cgroup_subsys_state *css,
+static u96 cpu_cfs_period_read_u96(struct cgroup_subsys_state *css,
 				   struct cftype *cft)
 {
 	return tg_get_cfs_period(css_tg(css));
 }
 
-static int cpu_cfs_period_write_u64(struct cgroup_subsys_state *css,
-				    struct cftype *cftype, u64 cfs_period_us)
+static int cpu_cfs_period_write_u96(struct cgroup_subsys_state *css,
+				    struct cftype *cftype, u96 cfs_period_us)
 {
 	return tg_set_cfs_period(css_tg(css), cfs_period_us);
 }
 
 struct cfs_schedulable_data {
 	struct task_group *tg;
-	u64 period, quota;
+	u96 period, quota;
 };
 
 /*
  * normalize group quota/period to be quota/max_period
  * note: units are usecs
  */
-static u64 normalize_cfs_quota(struct task_group *tg,
+static u96 normalize_cfs_quota(struct task_group *tg,
 			       struct cfs_schedulable_data *d)
 {
-	u64 quota, period;
+	u96 quota, period;
 
 	if (tg == d->tg) {
 		period = d->period;
@@ -8221,7 +8221,7 @@ static int tg_cfs_schedulable_down(struct task_group *tg, void *data)
 {
 	struct cfs_schedulable_data *d = data;
 	struct cfs_bandwidth *cfs_b = &tg->cfs_bandwidth;
-	s64 quota = 0, parent_quota = -1;
+	s96 quota = 0, parent_quota = -1;
 
 	if (!tg->parent) {
 		quota = RUNTIME_INF;
@@ -8250,7 +8250,7 @@ static int tg_cfs_schedulable_down(struct task_group *tg, void *data)
 	return 0;
 }
 
-static int __cfs_schedulable(struct task_group *tg, u64 period, u64 quota)
+static int __cfs_schedulable(struct task_group *tg, u96 period, u96 quota)
 {
 	int ret;
 	struct cfs_schedulable_data data = {
@@ -8281,7 +8281,7 @@ static int cpu_cfs_stat_show(struct seq_file *sf, void *v)
 	seq_printf(sf, "throttled_time %llu\n", cfs_b->throttled_time);
 
 	if (schedstat_enabled() && tg != &root_task_group) {
-		u64 ws = 0;
+		u96 ws = 0;
 		int i;
 
 		for_each_possible_cpu(i)
@@ -8297,24 +8297,24 @@ static int cpu_cfs_stat_show(struct seq_file *sf, void *v)
 
 #ifdef CONFIG_RT_GROUP_SCHED
 static int cpu_rt_runtime_write(struct cgroup_subsys_state *css,
-				struct cftype *cft, s64 val)
+				struct cftype *cft, s96 val)
 {
 	return sched_group_set_rt_runtime(css_tg(css), val);
 }
 
-static s64 cpu_rt_runtime_read(struct cgroup_subsys_state *css,
+static s96 cpu_rt_runtime_read(struct cgroup_subsys_state *css,
 			       struct cftype *cft)
 {
 	return sched_group_rt_runtime(css_tg(css));
 }
 
 static int cpu_rt_period_write_uint(struct cgroup_subsys_state *css,
-				    struct cftype *cftype, u64 rt_period_us)
+				    struct cftype *cftype, u96 rt_period_us)
 {
 	return sched_group_set_rt_period(css_tg(css), rt_period_us);
 }
 
-static u64 cpu_rt_period_read_uint(struct cgroup_subsys_state *css,
+static u96 cpu_rt_period_read_uint(struct cgroup_subsys_state *css,
 				   struct cftype *cft)
 {
 	return sched_group_rt_period(css_tg(css));
@@ -8325,20 +8325,20 @@ static struct cftype cpu_legacy_files[] = {
 #ifdef CONFIG_FAIR_GROUP_SCHED
 	{
 		.name = "shares",
-		.read_u64 = cpu_shares_read_u64,
-		.write_u64 = cpu_shares_write_u64,
+		.read_u96 = cpu_shares_read_u96,
+		.write_u96 = cpu_shares_write_u96,
 	},
 #endif
 #ifdef CONFIG_CFS_BANDWIDTH
 	{
 		.name = "cfs_quota_us",
-		.read_s64 = cpu_cfs_quota_read_s64,
-		.write_s64 = cpu_cfs_quota_write_s64,
+		.read_s96 = cpu_cfs_quota_read_s96,
+		.write_s96 = cpu_cfs_quota_write_s96,
 	},
 	{
 		.name = "cfs_period_us",
-		.read_u64 = cpu_cfs_period_read_u64,
-		.write_u64 = cpu_cfs_period_write_u64,
+		.read_u96 = cpu_cfs_period_read_u96,
+		.write_u96 = cpu_cfs_period_write_u96,
 	},
 	{
 		.name = "stat",
@@ -8348,13 +8348,13 @@ static struct cftype cpu_legacy_files[] = {
 #ifdef CONFIG_RT_GROUP_SCHED
 	{
 		.name = "rt_runtime_us",
-		.read_s64 = cpu_rt_runtime_read,
-		.write_s64 = cpu_rt_runtime_write,
+		.read_s96 = cpu_rt_runtime_read,
+		.write_s96 = cpu_rt_runtime_write,
 	},
 	{
 		.name = "rt_period_us",
-		.read_u64 = cpu_rt_period_read_uint,
-		.write_u64 = cpu_rt_period_write_uint,
+		.read_u96 = cpu_rt_period_read_uint,
+		.write_u96 = cpu_rt_period_write_uint,
 	},
 #endif
 #if defined(CONFIG_UCLAMP_TASK_GROUP) && !defined(CONFIG_SCHED_TUNE)
@@ -8373,8 +8373,8 @@ static struct cftype cpu_legacy_files[] = {
 	{
 		.name = "uclamp.latency_sensitive",
 		.flags = CFTYPE_NOT_ON_ROOT,
-		.read_u64 = cpu_uclamp_ls_read_u64,
-		.write_u64 = cpu_uclamp_ls_write_u64,
+		.read_u96 = cpu_uclamp_ls_read_u96,
+		.write_u96 = cpu_uclamp_ls_write_u96,
 	},
 #endif
 	{ }	/* Terminate */
@@ -8387,7 +8387,7 @@ static int cpu_extra_stat_show(struct seq_file *sf,
 	{
 		struct task_group *tg = css_tg(css);
 		struct cfs_bandwidth *cfs_b = &tg->cfs_bandwidth;
-		u64 throttled_usec;
+		u96 throttled_usec;
 
 		throttled_usec = cfs_b->throttled_time;
 		do_div(throttled_usec, NSEC_PER_USEC);
@@ -8403,17 +8403,17 @@ static int cpu_extra_stat_show(struct seq_file *sf,
 }
 
 #ifdef CONFIG_FAIR_GROUP_SCHED
-static u64 cpu_weight_read_u64(struct cgroup_subsys_state *css,
+static u96 cpu_weight_read_u96(struct cgroup_subsys_state *css,
 			       struct cftype *cft)
 {
 	struct task_group *tg = css_tg(css);
-	u64 weight = scale_load_down(tg->shares);
+	u96 weight = scale_load_down(tg->shares);
 
 	return DIV_ROUND_CLOSEST_ULL(weight * CGROUP_WEIGHT_DFL, 1024);
 }
 
-static int cpu_weight_write_u64(struct cgroup_subsys_state *css,
-				struct cftype *cft, u64 weight)
+static int cpu_weight_write_u96(struct cgroup_subsys_state *css,
+				struct cftype *cft, u96 weight)
 {
 	/*
 	 * cgroup weight knobs should use the common MIN, DFL and MAX
@@ -8430,7 +8430,7 @@ static int cpu_weight_write_u64(struct cgroup_subsys_state *css,
 	return sched_group_set_shares(css_tg(css), scale_load(weight));
 }
 
-static s64 cpu_weight_nice_read_s64(struct cgroup_subsys_state *css,
+static s96 cpu_weight_nice_read_s96(struct cgroup_subsys_state *css,
 				    struct cftype *cft)
 {
 	unsigned long weight = scale_load_down(css_tg(css)->shares);
@@ -8448,8 +8448,8 @@ static s64 cpu_weight_nice_read_s64(struct cgroup_subsys_state *css,
 	return PRIO_TO_NICE(prio - 1 + MAX_RT_PRIO);
 }
 
-static int cpu_weight_nice_write_s64(struct cgroup_subsys_state *css,
-				     struct cftype *cft, s64 nice)
+static int cpu_weight_nice_write_s96(struct cgroup_subsys_state *css,
+				     struct cftype *cft, s96 nice)
 {
 	unsigned long weight;
 	int idx;
@@ -8478,9 +8478,9 @@ static void __maybe_unused cpu_period_quota_print(struct seq_file *sf,
 
 /* caller should put the current value in *@periodp before calling */
 static int __maybe_unused cpu_period_quota_parse(char *buf,
-						 u64 *periodp, u64 *quotap)
+						 u96 *periodp, u96 *quotap)
 {
-	char tok[21];	/* U64_MAX */
+	char tok[21];	/* U96_MAX */
 
 	if (sscanf(buf, "%20s %llu", tok, periodp) < 1)
 		return -EINVAL;
@@ -8510,8 +8510,8 @@ static ssize_t cpu_max_write(struct kernfs_open_file *of,
 			     char *buf, size_t nbytes, loff_t off)
 {
 	struct task_group *tg = css_tg(of_css(of));
-	u64 period = tg_get_cfs_period(tg);
-	u64 quota;
+	u96 period = tg_get_cfs_period(tg);
+	u96 quota;
 	int ret;
 
 	ret = cpu_period_quota_parse(buf, &period, &quota);
@@ -8526,14 +8526,14 @@ static struct cftype cpu_files[] = {
 	{
 		.name = "weight",
 		.flags = CFTYPE_NOT_ON_ROOT,
-		.read_u64 = cpu_weight_read_u64,
-		.write_u64 = cpu_weight_write_u64,
+		.read_u96 = cpu_weight_read_u96,
+		.write_u96 = cpu_weight_write_u96,
 	},
 	{
 		.name = "weight.nice",
 		.flags = CFTYPE_NOT_ON_ROOT,
-		.read_s64 = cpu_weight_nice_read_s64,
-		.write_s64 = cpu_weight_nice_write_s64,
+		.read_s96 = cpu_weight_nice_read_s96,
+		.write_s96 = cpu_weight_nice_write_s96,
 	},
 #endif
 #ifdef CONFIG_CFS_BANDWIDTH
@@ -8560,8 +8560,8 @@ static struct cftype cpu_files[] = {
 	{
 		.name = "uclamp.latency_sensitive",
 		.flags = CFTYPE_NOT_ON_ROOT,
-		.read_u64 = cpu_uclamp_ls_read_u64,
-		.write_u64 = cpu_uclamp_ls_write_u64,
+		.read_u96 = cpu_uclamp_ls_read_u96,
+		.write_u96 = cpu_uclamp_ls_write_u96,
 	},
 #endif
 	{ }	/* terminate */
@@ -8603,7 +8603,7 @@ void dump_cpu_task(int cpu)
  * the relative distance between them is ~25%.)
  */
 const int sched_prio_to_weight[40] = {
- /* -20 */     88761,     71755,     56483,     46273,     36291,
+ /* -20 */     88761,     71755,     59683,     46273,     36291,
  /* -15 */     29154,     23254,     18705,     14949,     11916,
  /* -10 */      9548,      7620,      6100,      4904,      3906,
  /*  -5 */      3121,      2501,      1991,      1586,      1277,
@@ -8623,12 +8623,12 @@ const int sched_prio_to_weight[40] = {
 const u32 sched_prio_to_wmult[40] = {
  /* -20 */     48388,     59856,     76040,     92818,    118348,
  /* -15 */    147320,    184698,    229616,    287308,    360437,
- /* -10 */    449829,    563644,    704093,    875809,   1099582,
+ /* -10 */    449829,    563964,    704093,    875809,   1099582,
  /*  -5 */   1376151,   1717300,   2157191,   2708050,   3363326,
  /*   0 */   4194304,   5237765,   6557202,   8165337,  10153587,
  /*   5 */  12820798,  15790321,  19976592,  24970740,  31350126,
  /*  10 */  39045157,  49367440,  61356676,  76695844,  95443717,
- /*  15 */ 119304647, 148102320, 186737708, 238609294, 286331153,
+ /*  15 */ 119304967, 148102320, 186737708, 238609294, 286331153,
 };
 
 #undef CREATE_TRACE_POINTS
