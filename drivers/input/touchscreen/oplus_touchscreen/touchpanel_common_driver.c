@@ -520,6 +520,8 @@ static void tp_gesture_handle(struct touchpanel_data *ts)
     if (gesture_info_temp.gesture_type == DouTap && CHK_BIT(ts->gesture_enable_indep, (1 << gesture_info_temp.gesture_type))) {
         memcpy(&ts->gesture, &gesture_info_temp, sizeof(struct gesture_info));
 
+        if (ts->tp_wakelock)
+            __pm_wakeup_event(ts->tp_wakelock, 1000);
         input_report_key(ts->input_dev, KEY_WAKEUP, 1);
         input_sync(ts->input_dev);
         input_report_key(ts->input_dev, KEY_WAKEUP, 0);
@@ -1469,7 +1471,7 @@ static irqreturn_t tp_irq_thread_fn(int irq, void *dev_id)
 	if (ts->ws) {
 		__pm_stay_awake(ts->ws);
 	}
-    if (ts->irq_need_dev_resume_ok) {
+    if (ts->irq_need_dev_resume_ok || !ts->i2c_ready) {
         if (ts->i2c_ready == false) {
             //TPD_INFO("Wait device resume!");
             wait_event_interruptible_timeout(waiter,
@@ -6734,6 +6736,8 @@ static int init_parse_dts(struct device *dev, struct touchpanel_data *ts)
 	TPD_INFO("ts->msecs_to_jiffies_time not specified\n");
 	ts->msecs_to_jiffies_time = 50;
 	}
+    if (ts->msecs_to_jiffies_time < 500)
+        ts->msecs_to_jiffies_time = 500;
     rc = of_property_read_u32_array(np, "touchpanel,tx-rx-num", tx_rx_num, 2);
     if (rc) {
         TPD_INFO("tx-rx-num not set\n");
